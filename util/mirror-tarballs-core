@@ -778,6 +778,10 @@ echo "$info_txt applying the ROKFOSS early data guard without-http_ssl build fix
 patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-rokfoss_early_data_guard_no_ssl.patch || exit 1
 echo
 
+echo "$info_txt applying the ROKFOSS QUIC stream reassembly fragment cap patch for nginx"
+patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-rokfoss_quic_fragment_cap.patch || exit 1
+echo
+
 cp $root/html/index.html html/ || exit 1
 cp $root/html/50x.html html/ || exit 1
 
