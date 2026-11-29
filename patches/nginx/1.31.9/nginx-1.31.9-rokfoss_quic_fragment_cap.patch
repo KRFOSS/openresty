@@ -1,0 +1,174 @@
+--- a/src/event/quic/ngx_event_quic.h
++++ b/src/event/quic/ngx_event_quic.h
+@@ -30,6 +30,20 @@
+ 
+ #define NGX_QUIC_MAX_UDP_PAYLOAD_SIZE        65527
+ 
++/*
++ * The maximum number of chain links in the receive buffer of a single stream.
++ * ngx_quic_write_buffer() allocates a new chain link for every received STREAM
++ * frame that does not fit into the last link, regardless of the frame payload
++ * size, and a frame at an offset below the current end of the buffer makes it
++ * walk the chain from the head.  A hole at the beginning of the buffer stops
++ * ngx_quic_read_buffer() from consuming anything, so buffered data is neither
++ * delivered to the application nor freed.  Without a limit a peer converts a
++ * few bytes per frame into unbounded worker memory and O(n) work per frame.
++ * Other QUIC implementations limit buffered chunks as well (quinn: 1024,
++ * quic-go: 4096).
++ */
++#define NGX_QUIC_MAX_BUFFER_FRAGS            1024
++
+ #define NGX_QUIC_DEFAULT_ACK_DELAY_EXPONENT  3
+ #define NGX_QUIC_DEFAULT_MAX_ACK_DELAY       25
+ #define NGX_QUIC_DEFAULT_HOST_KEY_LEN        32
+@@ -72,6 +86,8 @@
+     uint64_t                       size;
+     uint64_t                       offset;
+     uint64_t                       last_offset;
++    ngx_uint_t                     nfrags;      /* chain links in the buffer */
++    ngx_uint_t                     max_frags;   /* 0: not limited */
+     ngx_chain_t                   *chain;
+     ngx_chain_t                   *last_chain;
+ } ngx_quic_buffer_t;
+--- a/src/event/quic/ngx_event_quic_frames.c
++++ b/src/event/quic/ngx_event_quic_frames.c
+@@ -23,6 +23,9 @@
+ static ngx_buf_t *ngx_quic_clone_buf(ngx_connection_t *c, ngx_buf_t *b);
+ static ngx_int_t ngx_quic_split_chain(ngx_connection_t *c, ngx_chain_t *cl,
+     off_t offset);
++static ngx_int_t ngx_quic_check_buffer_frags(ngx_connection_t *c,
++    ngx_quic_buffer_t *qb);
++static ngx_uint_t ngx_quic_count_chain(ngx_chain_t *chain);
+ 
+ 
+ static ngx_buf_t *
+@@ -464,6 +467,8 @@
+     qb->chain = *ll;
+     *ll = NULL;
+ 
++    qb->nfrags = ngx_quic_count_chain(qb->chain);
++
+     return out;
+ }
+ 
+@@ -503,6 +508,8 @@
+         qb->offset = offset;
+     }
+ 
++    qb->nfrags = ngx_quic_count_chain(qb->chain);
++
+     if (qb->offset >= qb->last_offset) {
+         qb->last_chain = NULL;
+     }
+@@ -528,6 +535,40 @@
+ }
+ 
+ 
++static ngx_int_t
++ngx_quic_check_buffer_frags(ngx_connection_t *c, ngx_quic_buffer_t *qb)
++{
++    ngx_quic_connection_t  *qc;
++
++    if (qb->max_frags == 0 || qb->nfrags < qb->max_frags) {
++        return NGX_OK;
++    }
++
++    ngx_log_error(NGX_LOG_INFO, c->log, 0,
++                  "quic too many buffered fragments: %ui", qb->nfrags);
++
++    qc = ngx_quic_get_connection(c);
++
++    qc->error = NGX_QUIC_ERR_NO_ERROR;
++    qc->error_reason = "QUIC too many buffered fragments";
++
++    return NGX_ERROR;
++}
++
++
++static ngx_uint_t
++ngx_quic_count_chain(ngx_chain_t *chain)
++{
++    ngx_uint_t  n;
++
++    for (n = 0; chain; chain = chain->next) {
++        n++;
++    }
++
++    return n;
++}
++
++
+ ngx_chain_t *
+ ngx_quic_write_buffer(ngx_connection_t *c, ngx_quic_buffer_t *qb,
+     ngx_chain_t *in, uint64_t limit, uint64_t offset)
+@@ -566,6 +607,10 @@
+         cl = *chain;
+ 
+         if (cl == NULL) {
++            if (ngx_quic_check_buffer_frags(c, qb) != NGX_OK) {
++                return NGX_CHAIN_ERROR;
++            }
++
+             cl = ngx_quic_alloc_chain(c);
+             if (cl == NULL) {
+                 return NGX_CHAIN_ERROR;
+@@ -575,6 +620,8 @@
+             cl->buf->sync = 1; /* hole */
+             cl->next = NULL;
+             *chain = cl;
++
++            qb->nfrags++;
+         }
+ 
+         b = cl->buf;
+@@ -587,10 +634,16 @@
+         }
+ 
+         if (b->sync && offset > base) {
++            if (ngx_quic_check_buffer_frags(c, qb) != NGX_OK) {
++                return NGX_CHAIN_ERROR;
++            }
++
+             if (ngx_quic_split_chain(c, cl, offset - base) != NGX_OK) {
+                 return NGX_CHAIN_ERROR;
+             }
+ 
++            qb->nfrags++;
++
+             continue;
+         }
+ 
+@@ -627,10 +680,15 @@
+         }
+ 
+         if (b->sync && p != b->pos) {
++            if (ngx_quic_check_buffer_frags(c, qb) != NGX_OK) {
++                return NGX_CHAIN_ERROR;
++            }
++
+             if (ngx_quic_split_chain(c, cl, p - b->pos) != NGX_OK) {
+                 return NGX_CHAIN_ERROR;
+             }
+ 
++            qb->nfrags++;
+             b->sync = 0;
+         }
+     }
+@@ -649,6 +707,7 @@
+ 
+     qb->chain = NULL;
+     qb->last_chain = NULL;
++    qb->nfrags = 0;
+ }
+ 
+ 
+--- a/src/event/quic/ngx_event_quic_streams.c
++++ b/src/event/quic/ngx_event_quic_streams.c
+@@ -689,6 +689,7 @@
+     qs->id = id;
+     qs->send_final_size = (uint64_t) -1;
+     qs->recv_final_size = (uint64_t) -1;
++    qs->recv.max_frags = NGX_QUIC_MAX_BUFFER_FRAGS;
+ 
+     pool = ngx_create_pool(NGX_DEFAULT_POOL_SIZE, c->log);
+     if (pool == NULL) {
