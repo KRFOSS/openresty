@@ -1,6 +1,6 @@
 --- a/src/event/quic/ngx_event_quic.h
 +++ b/src/event/quic/ngx_event_quic.h
-@@ -30,6 +30,20 @@
+@@ -30,6 +30,43 @@
  
  #define NGX_QUIC_MAX_UDP_PAYLOAD_SIZE        65527
  
@@ -15,71 +15,162 @@
 + * few bytes per frame into unbounded worker memory and O(n) work per frame.
 + * Other QUIC implementations limit buffered chunks as well (quinn: 1024,
 + * quic-go: 4096).
++ *
++ * The link limit is derived from the stream receive window instead of being
++ * a fixed constant.  Flow control bounds bytes, not fragments, so a fixed
++ * count that fits the default 64k window is too tight once a deployment
++ * raises http3_stream_buffer_size: a peer using small fragments and losing
++ * packets could then legitimately need more links than the constant allows.
++ * 64 bytes is the smallest fragment worth buffering, as the ~98-byte
++ * per-link metadata already dominates at that size, so window / DIV is the
++ * number of fragments that fill the window.  MIN keeps the default window
++ * at the 1024 links quinn uses; MAX bounds the metadata at ~1.6 MB per
++ * stream when the window is very large.  The cap saturates at a 1 MB
++ * window (1 MB / 64 = 16384) and the effective fragment budget is then
++ * independent of how far the window is raised, so a very large window
++ * cannot make the limit looser than it was before this patch.
 + */
-+#define NGX_QUIC_MAX_BUFFER_FRAGS            1024
++#define NGX_QUIC_RECV_CHAIN_MIN              1024
++#define NGX_QUIC_RECV_CHAIN_MAX              16384
++#define NGX_QUIC_RECV_CHAIN_DIV              64
++
++/*
++ * A stream that trips the limit is reset, not the whole connection.  A peer
++ * that trips it repeatedly is not merely lossy, so the connection is closed
++ * after this many violations.  The counter is a 2-bit bitfield.
++ */
++#define NGX_QUIC_MAX_FRAG_VIOLATIONS         3
 +
  #define NGX_QUIC_DEFAULT_ACK_DELAY_EXPONENT  3
  #define NGX_QUIC_DEFAULT_MAX_ACK_DELAY       25
  #define NGX_QUIC_DEFAULT_HOST_KEY_LEN        32
-@@ -72,6 +86,8 @@
+@@ -72,6 +109,9 @@
      uint64_t                       size;
      uint64_t                       offset;
      uint64_t                       last_offset;
 +    ngx_uint_t                     nfrags;      /* chain links in the buffer */
 +    ngx_uint_t                     max_frags;   /* 0: not limited */
++    unsigned                       frag_limit:1;/* receive limit was exceeded */
      ngx_chain_t                   *chain;
      ngx_chain_t                   *last_chain;
  } ngx_quic_buffer_t;
+--- a/src/event/quic/ngx_event_quic_connection.h
++++ b/src/event/quic/ngx_event_quic_connection.h
+@@ -304,6 +304,8 @@
+     unsigned                          key_phase:1;
+     unsigned                          validated:1;
+     unsigned                          client_tp_done:1;
++    unsigned                          frag_violations:2;
++    unsigned                          cap_saturated:1;
+ 
+ #if (NGX_QUIC_OPENSSL_API)
+     unsigned                          read_level:2;
 --- a/src/event/quic/ngx_event_quic_frames.c
 +++ b/src/event/quic/ngx_event_quic_frames.c
-@@ -23,6 +23,9 @@
+@@ -23,6 +23,8 @@
  static ngx_buf_t *ngx_quic_clone_buf(ngx_connection_t *c, ngx_buf_t *b);
  static ngx_int_t ngx_quic_split_chain(ngx_connection_t *c, ngx_chain_t *cl,
      off_t offset);
-+static ngx_int_t ngx_quic_check_buffer_frags(ngx_connection_t *c,
-+    ngx_quic_buffer_t *qb);
++static ngx_int_t ngx_quic_check_buffer_frags(ngx_quic_buffer_t *qb);
 +static ngx_uint_t ngx_quic_count_chain(ngx_chain_t *chain);
  
  
  static ngx_buf_t *
-@@ -464,6 +467,8 @@
+@@ -360,6 +362,10 @@
+     ngx_memzero(&qb, sizeof(ngx_quic_buffer_t));
+     qb.chain = f->data;
+ 
++    /* The chain is adopted rather than built by ngx_quic_write_buffer(),
++       so the link count has to be established here. */
++    qb.nfrags = ngx_quic_count_chain(qb.chain);
++
+     out = ngx_quic_read_buffer(c, &qb, of->length);
+     if (out == NGX_CHAIN_ERROR) {
+         return NGX_ERROR;
+@@ -450,11 +456,19 @@
+                 return NGX_CHAIN_ERROR;
+             }
+ 
++            /* the split inserted an extra link that stays in the buffer */
++            qb->nfrags++;
++
+             n = limit;
+         }
+ 
+         limit -= n;
+         qb->offset += n;
++
++        /* this link is consumed: it moves to the chain returned below */
++        if (qb->nfrags > 0) {
++            qb->nfrags--;
++        }
+     }
+ 
+     if (qb->offset >= qb->last_offset) {
+@@ -464,6 +478,19 @@
      qb->chain = *ll;
      *ll = NULL;
  
-+    qb->nfrags = ngx_quic_count_chain(qb->chain);
++#if (NGX_DEBUG)
++    /*
++     * The count is maintained incrementally so that read/skip are O(1) in
++     * the number of buffered fragments.  Debug builds cross-check it.
++     */
++    if (qb->nfrags != ngx_quic_count_chain(qb->chain)) {
++        ngx_log_error(NGX_LOG_ALERT, c->log, 0,
++                      "quic buffered fragment count mismatch: %ui != %ui",
++                      qb->nfrags, ngx_quic_count_chain(qb->chain));
++        qb->nfrags = ngx_quic_count_chain(qb->chain);
++    }
++#endif
 +
      return out;
  }
  
-@@ -503,6 +508,8 @@
+@@ -497,12 +524,25 @@
+ 
+         cl->next = NULL;
+         ngx_quic_free_chain(c, cl);
++
++        if (qb->nfrags > 0) {
++            qb->nfrags--;
++        }
+     }
+ 
+     if (qb->chain == NULL) {
          qb->offset = offset;
      }
  
-+    qb->nfrags = ngx_quic_count_chain(qb->chain);
++#if (NGX_DEBUG)
++    if (qb->nfrags != ngx_quic_count_chain(qb->chain)) {
++        ngx_log_error(NGX_LOG_ALERT, c->log, 0,
++                      "quic buffered fragment count mismatch: %ui != %ui",
++                      qb->nfrags, ngx_quic_count_chain(qb->chain));
++        qb->nfrags = ngx_quic_count_chain(qb->chain);
++    }
++#endif
 +
      if (qb->offset >= qb->last_offset) {
          qb->last_chain = NULL;
      }
-@@ -528,6 +535,40 @@
+@@ -528,6 +568,38 @@
  }
  
  
 +static ngx_int_t
-+ngx_quic_check_buffer_frags(ngx_connection_t *c, ngx_quic_buffer_t *qb)
++ngx_quic_check_buffer_frags(ngx_quic_buffer_t *qb)
 +{
-+    ngx_quic_connection_t  *qc;
-+
 +    if (qb->max_frags == 0 || qb->nfrags < qb->max_frags) {
 +        return NGX_OK;
 +    }
 +
-+    ngx_log_error(NGX_LOG_INFO, c->log, 0,
-+                  "quic too many buffered fragments: %ui", qb->nfrags);
-+
-+    qc = ngx_quic_get_connection(c);
-+
-+    qc->error = NGX_QUIC_ERR_NO_ERROR;
-+    qc->error_reason = "QUIC too many buffered fragments";
++    /*
++     * Only record the event.  The caller decides how to fail: the stream
++     * receive path resets just the offending stream, everything else is a
++     * hard error.  Setting qc->error here would tear down the connection
++     * and cancel unrelated requests carried on it.
++     */
++    qb->frag_limit = 1;
 +
 +    return NGX_ERROR;
 +}
@@ -101,18 +192,18 @@
  ngx_chain_t *
  ngx_quic_write_buffer(ngx_connection_t *c, ngx_quic_buffer_t *qb,
      ngx_chain_t *in, uint64_t limit, uint64_t offset)
-@@ -566,6 +607,10 @@
+@@ -566,6 +638,10 @@
          cl = *chain;
  
          if (cl == NULL) {
-+            if (ngx_quic_check_buffer_frags(c, qb) != NGX_OK) {
++            if (ngx_quic_check_buffer_frags(qb) != NGX_OK) {
 +                return NGX_CHAIN_ERROR;
 +            }
 +
              cl = ngx_quic_alloc_chain(c);
              if (cl == NULL) {
                  return NGX_CHAIN_ERROR;
-@@ -575,6 +620,8 @@
+@@ -575,6 +651,8 @@
              cl->buf->sync = 1; /* hole */
              cl->next = NULL;
              *chain = cl;
@@ -121,11 +212,11 @@
          }
  
          b = cl->buf;
-@@ -587,10 +634,16 @@
+@@ -587,10 +665,16 @@
          }
  
          if (b->sync && offset > base) {
-+            if (ngx_quic_check_buffer_frags(c, qb) != NGX_OK) {
++            if (ngx_quic_check_buffer_frags(qb) != NGX_OK) {
 +                return NGX_CHAIN_ERROR;
 +            }
 +
@@ -138,11 +229,11 @@
              continue;
          }
  
-@@ -627,10 +680,15 @@
+@@ -627,10 +711,15 @@
          }
  
          if (b->sync && p != b->pos) {
-+            if (ngx_quic_check_buffer_frags(c, qb) != NGX_OK) {
++            if (ngx_quic_check_buffer_frags(qb) != NGX_OK) {
 +                return NGX_CHAIN_ERROR;
 +            }
 +
@@ -154,21 +245,156 @@
              b->sync = 0;
          }
      }
-@@ -649,6 +707,7 @@
+@@ -649,6 +738,8 @@
  
      qb->chain = NULL;
      qb->last_chain = NULL;
 +    qb->nfrags = 0;
++    qb->frag_limit = 0;
  }
  
  
 --- a/src/event/quic/ngx_event_quic_streams.c
 +++ b/src/event/quic/ngx_event_quic_streams.c
-@@ -689,6 +689,7 @@
+@@ -40,6 +40,8 @@
+ static ngx_int_t ngx_quic_update_max_stream_data(ngx_quic_stream_t *qs);
+ static ngx_int_t ngx_quic_update_max_data(ngx_connection_t *c);
+ static void ngx_quic_set_event(ngx_event_t *ev);
++static ngx_int_t ngx_quic_reject_fragments(ngx_connection_t *c,
++    ngx_quic_stream_t *qs);
+ 
+ 
+ ngx_connection_t *
+@@ -658,6 +660,7 @@
+     ngx_connection_t       *sc;
+     ngx_quic_stream_t      *qs;
+     ngx_pool_cleanup_t     *cln;
++    ngx_uint_t              nfrags;
+     ngx_quic_connection_t  *qc;
+ 
+     ngx_log_debug1(NGX_LOG_DEBUG_EVENT, c->log, 0,
+@@ -689,6 +692,39 @@
      qs->id = id;
      qs->send_final_size = (uint64_t) -1;
      qs->recv_final_size = (uint64_t) -1;
-+    qs->recv.max_frags = NGX_QUIC_MAX_BUFFER_FRAGS;
++    /*
++     * Derived from the configured stream receive window so that raising
++     * http3_stream_buffer_size raises the link limit with it.  See the
++     * comment on NGX_QUIC_RECV_CHAIN_MIN for the reasoning.
++     */
++    nfrags = (ngx_uint_t) (qc->conf->stream_buffer_size
++                           / NGX_QUIC_RECV_CHAIN_DIV);
++
++    if (nfrags < NGX_QUIC_RECV_CHAIN_MIN) {
++        nfrags = NGX_QUIC_RECV_CHAIN_MIN;
++    }
++
++    if (nfrags > NGX_QUIC_RECV_CHAIN_MAX) {
++        nfrags = NGX_QUIC_RECV_CHAIN_MAX;
++
++        /*
++         * Operator-visible once per connection: with a larger stream receive
++         * window the link cap is saturated, so a client on a very high
++         * bandwidth-delay product path could in principle be reset by it.
++         */
++        if (!qc->cap_saturated) {
++            qc->cap_saturated = 1;
++
++            ngx_log_error(NGX_LOG_INFO, c->log, 0,
++                          "quic stream fragment cap saturated at %ui "
++                          "(stream receive window exceeds the cap; "
++                          "raise NGX_QUIC_RECV_CHAIN_MAX if normal clients "
++                          "are reset on this path)",
++                          nfrags);
++        }
++    }
++
++    qs->recv.max_frags = nfrags;
  
      pool = ngx_create_pool(NGX_DEFAULT_POOL_SIZE, c->log);
      if (pool == NULL) {
+@@ -1230,6 +1266,73 @@
+ }
+ 
+ 
++static ngx_int_t
++ngx_quic_reject_fragments(ngx_connection_t *c, ngx_quic_stream_t *qs)
++{
++    ngx_event_t            *rev;
++    ngx_quic_connection_t  *qc;
++
++    qc = ngx_quic_get_connection(c);
++
++    ngx_log_error(NGX_LOG_INFO, c->log, 0,
++                  "quic stream id:0x%xL too many buffered fragments "
++                  "(%ui, limit %ui), resetting stream",
++                  qs->id, qs->recv.nfrags, qs->recv.max_frags);
++
++    /*
++     * Tell the peer to stop sending on this stream.  This must happen
++     * before recv_state changes, because ngx_quic_shutdown_stream_recv()
++     * only queues STOP_SENDING while the receive side is still open.
++     */
++    if (qs->connection
++        && ngx_quic_shutdown_stream_recv(qs->connection) != NGX_OK)
++    {
++        return NGX_ERROR;
++    }
++
++    /*
++     * Free the reassembly buffers now.  ngx_quic_close_stream() returns
++     * early while the receive side is NGX_QUIC_STREAM_RECV_RECV, so a
++     * rejected stream would otherwise keep max_frags links alive for the
++     * whole lifetime of the connection.
++     */
++    ngx_quic_free_buffer(c, &qs->recv);
++
++    /*
++     * Terminal state: ngx_quic_handle_stream_frame() ignores STREAM frames
++     * in every other state, so the chain cannot be rebuilt.
++     */
++    qs->recv_state = NGX_QUIC_STREAM_RECV_RESET_RECVD;
++
++    if (qs->connection == NULL) {
++        return ngx_quic_close_stream(qs);
++    }
++
++    rev = qs->connection->read;
++    rev->error = 1;
++
++    ngx_quic_set_event(rev);
++
++    /*
++     * Only the offending stream fails, so the other requests on the
++     * connection are unaffected.  Closing the connection is reserved for
++     * a peer that keeps tripping the limit.
++     */
++    if (++qc->frag_violations >= NGX_QUIC_MAX_FRAG_VIOLATIONS) {
++        ngx_log_error(NGX_LOG_INFO, c->log, 0,
++                      "quic too many stream fragment violations (%ui), "
++                      "closing connection", qc->frag_violations);
++
++        qc->error = NGX_QUIC_ERR_NO_ERROR;
++        qc->error_reason = "QUIC too many buffered fragments";
++
++        return NGX_ERROR;
++    }
++
++    return NGX_OK;
++}
++
++
+ ngx_int_t
+ ngx_quic_handle_stream_frame(ngx_connection_t *c, ngx_quic_header_t *pkt,
+     ngx_quic_frame_t *frame)
+@@ -1297,6 +1400,10 @@
+     if (ngx_quic_write_buffer(c, &qs->recv, frame->data, f->length, f->offset)
+         == NGX_CHAIN_ERROR)
+     {
++        if (qs->recv.frag_limit) {
++            return ngx_quic_reject_fragments(c, qs);
++        }
++
+         return NGX_ERROR;
+     }
+ 
