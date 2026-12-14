@@ -1,0 +1,36 @@
+diff -rup nginx-1.31.11/auto/cc/clang nginx-1.31.11-patched/auto/cc/clang
+--- nginx-1.31.11/auto/cc/clang	2026-12-02 17:52:24.000000000 +0000
++++ nginx-1.31.11-patched/auto/cc/clang	2026-12-14 12:32:17.296073215 +0000
+@@ -80,7 +80,7 @@ if [ "$NGX_SYSTEM" = "Darwin" ]; then
+ fi
+ 
+ # stop on warning
+-CFLAGS="$CFLAGS -Werror"
++#CFLAGS="$CFLAGS -Werror"
+ 
+ # debug
+ CFLAGS="$CFLAGS -g"
+diff -rup nginx-1.31.11/auto/cc/gcc nginx-1.31.11-patched/auto/cc/gcc
+--- nginx-1.31.11/auto/cc/gcc	2026-12-02 17:52:24.000000000 +0000
++++ nginx-1.31.11-patched/auto/cc/gcc	2026-12-14 12:32:17.298073223 +0000
+@@ -158,7 +158,7 @@ esac
+ 
+ 
+ # stop on warning
+-CFLAGS="$CFLAGS -Werror"
++#CFLAGS="$CFLAGS -Werror"
+ 
+ # debug
+ CFLAGS="$CFLAGS -g"
+diff -rup nginx-1.31.11/auto/cc/icc nginx-1.31.11-patched/auto/cc/icc
+--- nginx-1.31.11/auto/cc/icc	2026-12-02 17:52:24.000000000 +0000
++++ nginx-1.31.11-patched/auto/cc/icc	2026-12-14 12:32:17.299073227 +0000
+@@ -103,7 +103,7 @@ case "$NGX_CC_VER" in
+ esac
+ 
+ # stop on warning
+-CFLAGS="$CFLAGS -Werror"
++#CFLAGS="$CFLAGS -Werror"
+ 
+ # debug
+ CFLAGS="$CFLAGS -g"
