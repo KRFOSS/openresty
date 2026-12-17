@@ -789,6 +789,25 @@ echo "$info_txt applying the ROKFOSS QUIC stream reassembly fragment cap patch f
 patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-rokfoss_quic_fragment_cap.patch || exit 1
 echo
 
+# upstream nginx master commits after 1.31.11 (taken ahead of the next release)
+echo "$info_txt applying nginx-$main_ver-quic_ack_pending patch for nginx"
+patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-quic_ack_pending.patch || exit 1
+
+echo "$info_txt applying nginx-$main_ver-log_root_path_len patch for nginx"
+patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-log_root_path_len.patch || exit 1
+
+echo "$info_txt applying nginx-$main_ver-quic_tp_int_len patch for nginx"
+patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-quic_tp_int_len.patch || exit 1
+
+echo "$info_txt applying nginx-$main_ver-quic_tp_dead_check patch for nginx"
+patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-quic_tp_dead_check.patch || exit 1
+
+echo "$info_txt applying nginx-$main_ver-quic_path_challenge_loss patch for nginx"
+patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-quic_path_challenge_loss.patch || exit 1
+
+echo "$info_txt applying nginx-$main_ver-quic_nat_rebinding_cid patch for nginx"
+patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-quic_nat_rebinding_cid.patch || exit 1
+
 cp $root/html/index.html html/ || exit 1
 cp $root/html/50x.html html/ || exit 1
 

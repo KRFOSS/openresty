@@ -1,0 +1,12 @@
+diff --git a/src/http/modules/ngx_http_log_module.c b/src/http/modules/ngx_http_log_module.c
+index 9158974..59b826b 100644
+--- a/src/http/modules/ngx_http_log_module.c
++++ b/src/http/modules/ngx_http_log_module.c
+@@ -504,6 +504,7 @@ ngx_http_log_script_write(ngx_http_request_t *r, ngx_http_log_script_t *script,
+         }
+ 
+         path.data[root] = '\0';
++        path.len = root;
+ 
+         ngx_memzero(&of, sizeof(ngx_open_file_info_t));
+ 
