@@ -817,6 +817,12 @@ patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-upstream_weight_overfl
 echo "$info_txt applying nginx-$main_ver-upstream_chash_weight_overflow patch for nginx"
 patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-upstream_chash_weight_overflow.patch || exit 1
 
+echo "$info_txt applying nginx-$main_ver-postpone_content_length patch for nginx"
+patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-postpone_content_length.patch || exit 1
+
+echo "$info_txt applying nginx-$main_ver-ssl_handshake_log_group patch for nginx"
+patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-ssl_handshake_log_group.patch || exit 1
+
 cp $root/html/index.html html/ || exit 1
 cp $root/html/50x.html html/ || exit 1
 
