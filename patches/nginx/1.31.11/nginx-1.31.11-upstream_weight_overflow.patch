@@ -1,0 +1,164 @@
+diff --git a/src/http/modules/ngx_http_upstream_zone_module.c b/src/http/modules/ngx_http_upstream_zone_module.c
+index 578b41d4..0d0a4698 100644
+--- a/src/http/modules/ngx_http_upstream_zone_module.c
++++ b/src/http/modules/ngx_http_upstream_zone_module.c
+@@ -596,6 +596,17 @@ ngx_http_upstream_zone_preresolve(ngx_http_upstream_rr_peer_t *resolve,
+                 ngx_http_upstream_copy_round_robin_sid(peer, template);
+ #endif
+ 
++                if (peers->total_weight
++                    > NGX_MAX_SIZE_T_VALUE - (ngx_uint_t) peer->weight)
++                {
++                    ngx_http_upstream_rr_peer_free(peers, peer);
++
++                    ngx_log_error(NGX_LOG_ERR, ngx_cycle->log, 0,
++                                  "cannot add new server to upstream \"%V\", "
++                                  "total weight is too large", peers->name);
++                    break;
++                }
++
+                 (*peers->config)++;
+ 
+                 *peerp = peer;
+@@ -993,6 +1004,17 @@ again:
+         ngx_http_upstream_copy_round_robin_sid(peer, template);
+ #endif
+ 
++        if (peers->total_weight
++            > NGX_MAX_SIZE_T_VALUE - (ngx_uint_t) peer->weight)
++        {
++            ngx_http_upstream_rr_peer_free(peers, peer);
++
++            ngx_log_error(NGX_LOG_ERR, event->log, 0,
++                          "cannot add new server to upstream \"%V\", "
++                          "total weight is too large", peers->name);
++            goto done;
++        }
++
+         *peerp = peer;
+         peerp = &peer->next;
+ 
+diff --git a/src/http/ngx_http_upstream_round_robin.c b/src/http/ngx_http_upstream_round_robin.c
+index 2e60f1a3..3046945f 100644
+--- a/src/http/ngx_http_upstream_round_robin.c
++++ b/src/http/ngx_http_upstream_round_robin.c
+@@ -82,6 +82,18 @@ ngx_http_upstream_init_round_robin(ngx_conf_t *cf,
+ #endif
+ 
+             n += server[i].naddrs;
++
++            if (server[i].weight > NGX_MAX_SIZE_T_VALUE / server[i].naddrs
++                || w > NGX_MAX_SIZE_T_VALUE
++                       - server[i].naddrs * server[i].weight)
++            {
++                ngx_log_error(NGX_LOG_EMERG, cf->log, 0,
++                              "total weight is too large in upstream \"%V\" "
++                              "in %s:%ui",
++                              &us->host, us->file_name, us->line);
++                return NGX_ERROR;
++            }
++
+             w += server[i].naddrs * server[i].weight;
+ 
+             if (!server[i].down) {
+@@ -261,6 +273,18 @@ ngx_http_upstream_init_round_robin(ngx_conf_t *cf,
+ #endif
+ 
+             n += server[i].naddrs;
++
++            if (server[i].weight > NGX_MAX_SIZE_T_VALUE / server[i].naddrs
++                || w > NGX_MAX_SIZE_T_VALUE
++                       - server[i].naddrs * server[i].weight)
++            {
++                ngx_log_error(NGX_LOG_EMERG, cf->log, 0,
++                              "total weight is too large in upstream \"%V\" "
++                              "in %s:%ui",
++                              &us->host, us->file_name, us->line);
++                return NGX_ERROR;
++            }
++
+             w += server[i].naddrs * server[i].weight;
+ 
+             if (!server[i].down) {
+diff --git a/src/stream/ngx_stream_upstream_round_robin.c b/src/stream/ngx_stream_upstream_round_robin.c
+index 2c8e5419..9c8b99dd 100644
+--- a/src/stream/ngx_stream_upstream_round_robin.c
++++ b/src/stream/ngx_stream_upstream_round_robin.c
+@@ -82,6 +82,18 @@ ngx_stream_upstream_init_round_robin(ngx_conf_t *cf,
+ #endif
+ 
+             n += server[i].naddrs;
++
++            if (server[i].weight > NGX_MAX_SIZE_T_VALUE / server[i].naddrs
++                || w > NGX_MAX_SIZE_T_VALUE
++                       - server[i].naddrs * server[i].weight)
++            {
++                ngx_log_error(NGX_LOG_EMERG, cf->log, 0,
++                              "total weight is too large in upstream \"%V\" "
++                              "in %s:%ui",
++                              &us->host, us->file_name, us->line);
++                return NGX_ERROR;
++            }
++
+             w += server[i].naddrs * server[i].weight;
+ 
+             if (!server[i].down) {
+@@ -245,6 +257,18 @@ ngx_stream_upstream_init_round_robin(ngx_conf_t *cf,
+ #endif
+ 
+             n += server[i].naddrs;
++
++            if (server[i].weight > NGX_MAX_SIZE_T_VALUE / server[i].naddrs
++                || w > NGX_MAX_SIZE_T_VALUE
++                       - server[i].naddrs * server[i].weight)
++            {
++                ngx_log_error(NGX_LOG_EMERG, cf->log, 0,
++                              "total weight is too large in upstream \"%V\" "
++                              "in %s:%ui",
++                              &us->host, us->file_name, us->line);
++                return NGX_ERROR;
++            }
++
+             w += server[i].naddrs * server[i].weight;
+ 
+             if (!server[i].down) {
+diff --git a/src/stream/ngx_stream_upstream_zone_module.c b/src/stream/ngx_stream_upstream_zone_module.c
+index a6874dc3..8239a628 100644
+--- a/src/stream/ngx_stream_upstream_zone_module.c
++++ b/src/stream/ngx_stream_upstream_zone_module.c
+@@ -570,6 +570,17 @@ ngx_stream_upstream_zone_preresolve(ngx_stream_upstream_rr_peer_t *resolve,
+                 peer->fail_timeout = template->fail_timeout;
+                 peer->down = template->down;
+ 
++                if (peers->total_weight
++                    > NGX_MAX_SIZE_T_VALUE - (ngx_uint_t) peer->weight)
++                {
++                    ngx_stream_upstream_rr_peer_free(peers, peer);
++
++                    ngx_log_error(NGX_LOG_ERR, ngx_cycle->log, 0,
++                                  "cannot add new server to upstream \"%V\", "
++                                  "total weight is too large", peers->name);
++                    break;
++                }
++
+                 (*peers->config)++;
+ 
+                 *peerp = peer;
+@@ -964,6 +975,17 @@ again:
+         peer->fail_timeout = template->fail_timeout;
+         peer->down = template->down;
+ 
++        if (peers->total_weight
++            > NGX_MAX_SIZE_T_VALUE - (ngx_uint_t) peer->weight)
++        {
++            ngx_stream_upstream_rr_peer_free(peers, peer);
++
++            ngx_log_error(NGX_LOG_ERR, event->log, 0,
++                          "cannot add new server to upstream \"%V\", "
++                          "total weight is too large", peers->name);
++            goto done;
++        }
++
+         *peerp = peer;
+         peerp = &peer->next;
+ 
