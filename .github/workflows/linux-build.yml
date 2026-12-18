@@ -26,12 +26,14 @@ jobs:
   build:
     name: Linux ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
+    # 포크 PR 의 코드는 셀프 호스팅 러너에서 실행하지 않는다.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: amd64
-            runner: [self-hosted, krfoss]
+            runner: [self-hosted, linux, x64]
 
     env:
       JOBS: 3
