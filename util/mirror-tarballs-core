@@ -808,6 +808,15 @@ patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-quic_path_challenge_lo
 echo "$info_txt applying nginx-$main_ver-quic_nat_rebinding_cid patch for nginx"
 patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-quic_nat_rebinding_cid.patch || exit 1
 
+echo "$info_txt applying nginx-$main_ver-upstream_upgrade_hang patch for nginx"
+patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-upstream_upgrade_hang.patch || exit 1
+
+echo "$info_txt applying nginx-$main_ver-upstream_weight_overflow patch for nginx"
+patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-upstream_weight_overflow.patch || exit 1
+
+echo "$info_txt applying nginx-$main_ver-upstream_chash_weight_overflow patch for nginx"
+patch -p1 < $root/patches/nginx/$main_ver/nginx-$main_ver-upstream_chash_weight_overflow.patch || exit 1
+
 cp $root/html/index.html html/ || exit 1
 cp $root/html/50x.html html/ || exit 1
 
