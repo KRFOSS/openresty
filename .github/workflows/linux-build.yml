@@ -31,7 +31,7 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: ubuntu-22.04
+            runner: [self-hosted, krfoss]
 
     env:
       JOBS: 3

@@ -48,7 +48,7 @@ jobs:
       matrix:
         include:
           - goarch: amd64
-            runner: ubuntu-22.04
+            runner: [self-hosted, krfoss]
             debarch: amd64
             rpmarch: x86_64
             archarch: x86_64
@@ -325,7 +325,7 @@ jobs:
   release:
     name: GitHub 릴리스 생성
     needs: package
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, krfoss]
     permissions:
       contents: write
       attestations: read
