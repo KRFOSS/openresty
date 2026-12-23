@@ -1,0 +1,50 @@
+diff --git a/src/event/quic/ngx_event_quic_ack.c b/src/event/quic/ngx_event_quic_ack.c
+--- a/src/event/quic/ngx_event_quic_ack.c
++++ b/src/event/quic/ngx_event_quic_ack.c
+@@ -643,7 +643,9 @@ ngx_quic_detect_lost(ngx_connection_t *c, ngx_quic_ack_stat_t *st)
+                 break;
+             }
+ 
+-            if ((ngx_msec_int_t) (start->send_time - qc->first_rtt) > 0) {
++            if ((ngx_msec_int_t) (start->send_time - qc->first_rtt) > 0
++                && start->pnum >= qc->rst_pnum)
++            {
+ 
+                 if (nlost == 0
+                     || (ngx_msec_int_t) (start->send_time - oldest) < 0)
+diff --git a/src/event/quic/ngx_event_quic_connection.h b/src/event/quic/ngx_event_quic_connection.h
+--- a/src/event/quic/ngx_event_quic_connection.h
++++ b/src/event/quic/ngx_event_quic_connection.h
+@@ -286,7 +286,7 @@ struct ngx_quic_connection_s {
+     ngx_quic_streams_t                streams;
+     ngx_quic_congestion_t             congestion;
+ 
+-    uint64_t                          rst_pnum;    /* first on validated path */
++    uint64_t                          rst_pnum;    /* first after reset */
+ 
+     off_t                             received;
+ 
+diff --git a/src/event/quic/ngx_event_quic_migration.c b/src/event/quic/ngx_event_quic_migration.c
+--- a/src/event/quic/ngx_event_quic_migration.c
++++ b/src/event/quic/ngx_event_quic_migration.c
+@@ -564,9 +564,17 @@ ngx_quic_handle_migration(ngx_connection_t *c, ngx_quic_header_t *pkt)
+     if (next->validated) {
+         ngx_quic_set_connection_path(c, next);
+ 
+-    } else if (next->state != NGX_QUIC_PATH_VALIDATING) {
+-        if (ngx_quic_validate_path(c, next) != NGX_OK) {
+-            return NGX_ERROR;
++    } else {
++        /* prevent old path packets contribution to congestion control */
++
++        ctx = ngx_quic_get_send_ctx(qc, NGX_QUIC_ENCRYPTION_APPLICATION);
++        qc->rst_pnum = ctx->pnum;
++        qc->congestion.in_flight = 0;
++
++        if (next->state != NGX_QUIC_PATH_VALIDATING) {
++            if (ngx_quic_validate_path(c, next) != NGX_OK) {
++                return NGX_ERROR;
++            }
+         }
+     }
+ 
