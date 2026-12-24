@@ -168,6 +168,11 @@ http {
         location /sameret  { drop_all on; client_max_body_size 10; return 200 "SAMERET"; }
         # find_config 를 건너뛰므로 nginx 413 검문을 타지 않는다 -> script 드롭.
         location \@dropname { drop_all on; client_max_body_size 10; return 200 "NAMED"; }
+        # return 이 아닌 내용 처리기(정적 파일)로 끝나는 이름있는 location.
+        # find_config 를 건너뛰어 413 검문이 없으므로, 413 예외를 preaccess 에
+        # 그대로 적용하면 드롭도 413 도 없이 내용 처리기까지 간다.
+        location /ep404b   { error_page 404 = \@dropstatic; return 404; }
+        location \@dropstatic { drop_all on; client_max_body_size 10; }
     }
 }
 CONF
@@ -224,6 +229,14 @@ $resp = raw_request($PORT_PHASE, post_req($PORT_PHASE, '/ep404', 100));
 is($resp, '', '이름있는 location 의 return: 큰 본문 선언이어도 드롭한다(413 아님)');
 unlike($resp, qr{413}, '이름있는 location 의 return: 413 응답이 아니다');
 
+# --- (k) 이름있는 location 이 내용 처리기로 끝나는 경우 ----------------------
+# find_config 를 건너뛰므로 nginx 413 검문이 없다. 413 예외를 preaccess 에
+# 그대로 적용하면 드롭도 413 도 없이 내용 처리기(여기서는 정적 404)까지 갔다.
+
+$resp = raw_request($PORT_PHASE, post_req($PORT_PHASE, '/ep404b', 100));
+is($resp, '', '이름있는 location 의 내용 처리기: 큰 본문 선언이어도 드롭한다');
+unlike($resp, qr{404}, '이름있는 location 의 내용 처리기: 오류 페이지도 나가지 않는다');
+
 # --- (f) 같은 location 의 return ---------------------------------------------
 # find_config 의 413 검문이 rewrite 의 return 보다 앞이라 413 이 이긴다.
 # 우리 예외가 아니라 nginx 단계 순서의 결과다.
@@ -255,7 +268,7 @@ my $error_log  = read_file($error);
 my $st413 = () = $access_log =~ /st=413 /g;
 my $st999 = () = $access_log =~ /st=999 /g;
 is($st413, 3, '413 이 3건 접근로그에 남는다(a, d, f)');
-is($st999, 5, '드롭 5건이 접근로그에 999 로 남는다(b, c, e, g, h)');
+is($st999, 6, '드롭 6건이 접근로그에 999 로 남는다(b, c, e, g, h, k)');
 
 like($error_log, qr{dropped by drop_all}, '기존 드롭 로그 형식은 그대로다');
 like($error_log, qr{client intended to send too large body}, '413 사유가 오류로그에 남는다');
