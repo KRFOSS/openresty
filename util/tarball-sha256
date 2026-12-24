@@ -3,26 +3,26 @@
 #   tar-sha256   gzip 을 푼 tar 내용의 sha256 (호스트가 압축을 다시 해도 변하지 않는다)
 #   file-sha256  파일 바이트 그대로의 sha256 (gzip 이 아닌 파일 전용)
 # 직접 고치지 말고 util/update-tarball-hashes 로 갱신한 뒤 변경 내용을 검토하고 커밋한다.
-tar-sha256:8ec8a37ce37defa2bfeb99f13f358e8db72b72f7e138bfb550749fcdc6648470  LuaJIT-2.1-20261107.tar.gz
-tar-sha256:81d4fb375490a8208a11b567b086e5f612f8eb52cc8fae27cddd2b047559aa99  array-var-nginx-module-0.06.tar.gz
-tar-sha256:b502cb3396c8298626d3d8a508d05135d5c27e3c74194ff0721953d1ff31f3d6  drizzle-nginx-module-0.1.14.tar.gz
-tar-sha256:8414b62a04259eca778fa8b5afe9031538cac6c9017831503dca5e44961f1b21  echo-nginx-module-0.65.tar.gz
-tar-sha256:b369c3930311f98cd16e13db3f49fa80907feccc0412e47ce454faf66b97adee  encrypted-session-nginx-module-0.10.tar.gz
+tar-sha256:87a32c5414972712bb8e4221e7d6c5d1690d34da646188251518483ea5fd14fd  LuaJIT-2.1-20261117.tar.gz
+tar-sha256:720268099b0f495c914763177965f3469f349f1406f7d72e90b55a157b3311c2  array-var-nginx-module-0.07.tar.gz
+tar-sha256:28379962af9ace7bb3242c642db683688e00dcb6590fea538c248ca1d3a303c3  drizzle-nginx-module-0.1.15.tar.gz
+tar-sha256:9cf479a579d968744e52e6b2262c402e53eb76e916b81bc59d345a8a51d89ad0  echo-nginx-module-0.66.tar.gz
+tar-sha256:cfe12c44a1cf9eb3fd2f1ffb897b1f09128b77a112a45c943fe42eb00fe2ef71  encrypted-session-nginx-module-0.11.tar.gz
 tar-sha256:c0bd398b9e1b47705ef0ede087c3a88c7abcbf36f8c24302a9ead57653273c36  form-input-nginx-module-0.12.tar.gz
-tar-sha256:8a5425b31a633f32b010948e4ccaeb5a53826d08496f4a8aa05accdd0f36d97e  headers-more-nginx-module-0.40.tar.gz
+tar-sha256:28843b2bc77f678943a9cb81e3578d6a48afe8a30816588cd17eca77b642cb47  headers-more-nginx-module-0.42.tar.gz
 tar-sha256:92c1b8e808be59a5c7e066094c73048c30f42345e96edb0abba073bf548bfa05  iconv-nginx-module-0.14.tar.gz
 tar-sha256:352578426e7efb2fab34473f25103a1c992b7ed5b67f049787f6ee1a12413da9  lua-cjson-2.1.0.20.tar.gz
-tar-sha256:00cf513a5bd8f71207f3ba764a8b0945c660d10bc018b12fd9ad09b4c9c099f6  lua-nginx-module-0.10.32rc7.tar.gz
+tar-sha256:7ddf3369edae72477ed60dec8f857cbfab5a00458b4e8ba6a0c1308dbdb814b8  lua-nginx-module-0.10.32rc8.tar.gz
 tar-sha256:63e6c133274fad85ea1aed71bb3bcdc0a8f3a8f69b1fa44ce63a38f6fedc50bf  lua-rds-parser-0.06.tar.gz
 tar-sha256:e2055c6fa0c869ccace22c64e6206b664a4a3d376e0f25ce7ae9dc434c17098e  lua-redis-parser-0.13.tar.gz
-tar-sha256:f0f7dd71c0d844016f8d284ed043d6cfdb475eec03ecf0ea071549c9cae89359  lua-resty-core-0.1.35rc2.tar.gz
+tar-sha256:64689302fc6baac8425c110143cee764a88b52762c43d7c2dbbea6cf244370a3  lua-resty-core-0.1.35rc3.tar.gz
 tar-sha256:d8ce2e02fa4a3161d12f1f9040b1817956667d5f033e6ff42502cdce1747fd53  lua-resty-dns-0.24.tar.gz
 tar-sha256:43c77d6bc9d856f38485552c512bc85bb184a6502496bde3c54c00bd02360f9e  lua-resty-limit-traffic-0.09.tar.gz
-tar-sha256:f994fe663120ba8db0229523740d83b29a1afda8848b1eece0d0c9ade4cab188  lua-resty-lock-0.09.tar.gz
+tar-sha256:cb0705bbb134edcd857e249323890db3cea7f68f40b2dfe6f0e01688b851413e  lua-resty-lock-0.10.tar.gz
 tar-sha256:59466d1dcf1ea966e75a1455ffbd2cbd53565b860bbf9409e89e42174fe9c7cd  lua-resty-lrucache-0.15.tar.gz
 tar-sha256:7a642ec735ec5c7d7a37226dd6b811af208eb5b1b6334e944e956328a40d0424  lua-resty-memcached-0.18.tar.gz
 tar-sha256:b4bacb4a9152d3105c2f8ac8391f7de4ee48db32c5b4b4dfecd17f25bbb42ce4  lua-resty-mysql-0.31.tar.gz
-tar-sha256:d2e5e6d6d44cda13416cf79c9e27e00d334b9f81c5ffcc237915ca855329d53a  lua-resty-openssl-1.9.0.tar.gz
+tar-sha256:17baa7199853d5dee3f4b81875aad6546ece2af83a39da07ddebe236c3bc3af1  lua-resty-openssl-1.10.0.tar.gz
 tar-sha256:07eced6916e96d66db0f416e42d3db2149cdbd0bfa72065291c803c7b26a7ef1  lua-resty-openssl-aux-module-0.3.0.tar.gz
 tar-sha256:213e90d8fd7c02f886aecbae64ddaabd0776dc67a5f3649849efa15553971947  lua-resty-redis-0.34.tar.gz
 tar-sha256:376553ea94f235c89149e9a77e2611ed0849812419de766b0adfc49130765c4a  lua-resty-rsa-1.1.1.tar.gz
@@ -41,7 +41,7 @@ tar-sha256:f29c3e6a9fac73dc16929650c0ecff2a2897df64eda0df630a1122a3a8327dd7  ngi
 tar-sha256:57cb6a26b074ab1f6ab15c1238cac1517e89afff951a1af0baaf11c267ceb971  nginx-1.31.11.tar.gz
 tar-sha256:26260ddf6a6a996f34c1515b98ab90ad06782f858382bce8ba673a7bc4fc6073  ngx_coolkit-0.2.tar.gz
 tar-sha256:f326716a5feb9edb99c594842aecc399047e312fbde53cdb90a494b18a25bea1  ngx_devel_kit-0.3.6.tar.gz
-tar-sha256:b8496278444847360f6d99f6ea1d2efe96e521a06cf63e5169922af711fab28f  ngx_postgres-1.1.tar.gz
+tar-sha256:52d6c2c251b47565cd3bff79778580c361910ab37048c322f3c45480e787b095  ngx_postgres-1.2.tar.gz
 tar-sha256:95b3f108677ac72f818b1e1a90123fc0efb641d65ef30ceeb3169b1ac1bbc3bb  opm-0.0.12.tar.gz
 tar-sha256:580d096660efddd6c6a6483648370e41ac9fc0b0b086beea7a716b96d11caa3d  rds-csv-nginx-module-0.10.tar.gz
 tar-sha256:30df2a70f6779a227842e8dfdea66edcb98b14fae4a6949d4242859ef444f162  rds-json-nginx-module-0.17.tar.gz
@@ -50,5 +50,5 @@ tar-sha256:353b5ae0eb83a936604e2a0f9993787f60d382b48d8a6e6feea04846b4d1b026  red
 tar-sha256:45a782c96bf4200f949d3ff8bd83c5ee87f0106459ca3acb7643ea27888f8c67  resty-cli-0.36.tar.gz
 tar-sha256:4fb154156505911c76c0ff51ae5e088a8d2a52fc791c135b136dd5ca66064bdc  set-misc-nginx-module-0.34.tar.gz
 tar-sha256:a7026e2c39622011325d46d236a5c8e0a452a4279311d0fcf7a9a041a386075a  srcache-nginx-module-0.34.tar.gz
-tar-sha256:770e74de0d11a08530e15cbf9c76eda5ef247028301f1254c409e6d54b604f54  stream-lua-nginx-module-0.0.20rc3.tar.gz
+tar-sha256:4bc8cc11419205715a136c0f2efdb73709a5ac604296bd12a6a0f5cb4dd9988b  stream-lua-nginx-module-0.0.20rc4.tar.gz
 tar-sha256:57a7894471286c41150f9e6d91d38e453bccb88c292907788622a7b0d8d1aafb  xss-nginx-module-0.07.tar.gz
