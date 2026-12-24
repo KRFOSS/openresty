@@ -50,7 +50,7 @@
      switch (r->method) {
  
      case NGX_HTTP_PUT:
-@@ -205,6 +233,104 @@
+@@ -205,11 +233,120 @@
  }
  
  
@@ -71,10 +71,6 @@
 +    ngx_memzero(&of, sizeof(ngx_open_file_info_t));
 +
 +    of.test_only = 1;
-+    of.valid = clcf->open_file_cache_valid;
-+    of.min_uses = clcf->open_file_cache_min_uses;
-+    of.errors = clcf->open_file_cache_errors;
-+    of.events = clcf->open_file_cache_events;
 +
 +    if (ngx_http_set_disable_symlinks(r, clcf, path, &of) != NGX_OK) {
 +        return NGX_HTTP_INTERNAL_SERVER_ERROR;
@@ -122,9 +118,12 @@
 +        }
 +    }
 +
-+    if (ngx_open_cached_file(clcf->open_file_cache, path, &of, r->pool)
-+        == NGX_OK)
-+    {
++    /*
++     * Do not pass open_file_cache here.  A cached entry lives for
++     * open_file_cache_valid seconds and would let an answer taken before a
++     * symlink swap stand in for the check we are doing right now.
++     */
++    if (ngx_open_cached_file(NULL, path, &of, r->pool) == NGX_OK) {
 +        return NGX_OK;
 +    }
 +
@@ -140,22 +139,65 @@
 +                      "symlinked path could not be used (disable_symlinks)");
 +        return NGX_HTTP_FORBIDDEN;
 +
-+    default:
++    case NGX_EACCES:
 +        /*
-+         * Do not turn EACCES (and similar) into 403: write-only files may
-+         * legitimately be unreadable by the worker.
++         * A write-only file may legitimately be unreadable by the worker.
++         * EACCES says nothing about symlinks, so keep allowing it.
 +         */
 +        ngx_log_error(NGX_LOG_WARN, r->connection->log, of.err,
 +                      "DAV symlink pre-check could not verify \"%V\", "
 +                      "allowing the operation", path);
 +        return NGX_OK;
++
++    default:
++        /*
++         * Anything else (EMFILE, ENAMETOOLONG, EIO, ...) means the check
++         * could not be carried out at all.  Fail closed: an unverified
++         * path is not a path this module may write through.
++         */
++        ngx_log_error(NGX_LOG_ERR, r->connection->log, of.err,
++                      "DAV symlink pre-check failed for \"%V\", "
++                      "refusing the operation", path);
++        return NGX_HTTP_FORBIDDEN;
 +    }
 +}
 +
  static void
  ngx_http_dav_put_handler(ngx_http_request_t *r)
  {
-@@ -744,6 +870,12 @@
+     size_t                    root;
+     time_t                    date;
++    ngx_int_t                 rc;
+     ngx_str_t                *temp, path;
+     ngx_uint_t                status;
+     ngx_file_info_t           fi;
+@@ -242,6 +379,25 @@
+ 
+     temp = &r->request_body->temp_file->file.name;
+ 
++    /*
++     * Check again now that the body has arrived.  The handler-level check ran
++     * before the (asynchronous) body read started, so the path may have been
++     * swapped for a symlink in between: the client controls how long the body
++     * takes, which turns that window from a race into a certainty.  Renaming
++     * right after this leaves only this function as the window.
++     */
++    rc = ngx_http_dav_check_symlinks(r, &path);
++
++    if (rc != NGX_OK) {
++        if (ngx_delete_file(temp->data) == NGX_FILE_ERROR) {
++            ngx_log_error(NGX_LOG_CRIT, r->connection->log, ngx_errno,
++                          ngx_delete_file_n " \"%s\" failed", temp->data);
++        }
++
++        ngx_http_finalize_request(r, rc);
++        return;
++    }
++
+     if (ngx_file_info(path.data, &fi) == NGX_FILE_ERROR) {
+         status = NGX_HTTP_CREATED;
+ 
+@@ -744,6 +900,12 @@
      ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
                     "http copy to: \"%s\"", copy.path.data);
  

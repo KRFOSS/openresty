@@ -411,6 +411,77 @@ my $s14v = status($PORT_CACHE, 'MOVE', '/src2.txt', '',
 is($s14v, '403', "14) 캐시 location: MOVE Destination=linkdir/moved.txt -> 403 (got $s14v)");
 ok(!-e $outside_moved, '14) 캐시 location: 루트 밖 moved.txt 미생성');
 
+# 15) PUT 본문 도중 경로 교체(TOCTOU) ---------------------------------------
+# 사전 검사는 본문을 받기 전에 한 번만 돌았다. 본문 전송 속도는 클라이언트가
+# 쥐므로, 그 사이에 디렉터리를 루트 밖을 가리키는 심링크로 바꾸면 검사를
+# 통과한 채 rename 이 링크를 따라간다. 이제 rename 직전에 한 번 더 본다.
+
+my $race_dir = File::Spec->catfile($www_on, 'race');
+my $race_out = File::Spec->catfile($outside, 'x.txt');
+
+sub slow_put {
+    my ($port, $uri, $total, $dirpath, $target) = @_;
+
+    my $s = IO::Socket::INET->new(
+        PeerAddr => '127.0.0.1', PeerPort => $port,
+        Proto    => 'tcp', Timeout => 5,
+    ) or return '<connect-failed>';
+
+    print {$s} "PUT $uri HTTP/1.1\r\n"
+             . "Host: 127.0.0.1:$port\r\n"
+             . "Connection: close\r\n"
+             . "Content-Length: $total\r\n\r\n"
+             . ('A' x 8192);
+
+    # 사전 검사가 끝나고 본문을 기다리는 동안 경로를 바꿔치기한다.
+    select undef, undef, undef, 0.4;
+    remove_tree($dirpath);
+    symlink($target, $dirpath) or die "symlink: $!";
+
+    print {$s} ('B' x ($total - 8192));
+
+    my $got = '';
+    eval {
+        local $SIG{ALRM} = sub { die "timeout\n" };
+        alarm 5;
+        while (1) {
+            my $buf = '';
+            my $n = sysread($s, $buf, 4096);
+            last if !defined $n || $n == 0;
+            $got .= $buf;
+            last if length $got > 65536;
+        }
+        alarm 0;
+    };
+    alarm 0;
+    close $s;
+    return $got;
+}
+
+remove_tree($race_dir);
+unlink $race_out;
+make_path($race_dir);
+chmod 0777, $race_dir;
+if ($worker_is_root) {
+    my $nobody = getpwnam('nobody');
+    chown $nobody, -1, $race_dir;
+}
+
+my $race = slow_put($PORT_ON, '/race/x.txt', 32768, $race_dir, $outside);
+like($race, qr{^HTTP/1\.1 403 }, '15) PUT 본문 도중 경로가 심링크로 바뀌면 403');
+ok(!-e $race_out, '15) 루트 밖 x.txt 가 만들어지지 않는다');
+
+# 16) 검사할 수 없는 경로는 통과시키지 않는다(fail closed) -------------------
+# 255바이트를 넘는 경로 성분은 openat 이 ENAMETOOLONG 으로 실패한다.
+# 검사를 못 했으면 통과가 아니라 거부다.
+
+my $toolong = '/plain/' . ('t' x 300) . '.txt';
+my $s16 = status($PORT_ON, 'PUT', $toolong, 'X');
+is($s16, '403', "16) 경로 성분이 너무 길어 검사 불가 -> 403 (got $s16)");
+
+remove_tree($race_dir);
+unlink $race_out;
+
 if ($s12 ne '201' || $s13 ne '404') {
     diag(read_file("$logs/error.log") || '');
 }
