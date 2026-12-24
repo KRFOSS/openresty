@@ -1,6 +1,18 @@
+--- a/src/event/quic/ngx_event_quic.c
++++ b/src/event/quic/ngx_event_quic.c
+@@ -258,6 +258,9 @@
+         qc->send_ctx[i].largest_ack = NGX_QUIC_UNSET_PN;
+         qc->send_ctx[i].largest_range = NGX_QUIC_UNSET_PN;
+         qc->send_ctx[i].pending_ack = NGX_QUIC_UNSET_PN;
++
++        /* the CRYPTO reassembly buffer is bounded by fragments as well */
++        qc->send_ctx[i].crypto.max_frags = NGX_QUIC_CRYPTO_RECV_CHAIN_MAX;
+     }
+ 
+     qc->send_ctx[0].level = NGX_QUIC_ENCRYPTION_INITIAL;
 --- a/src/event/quic/ngx_event_quic.h
 +++ b/src/event/quic/ngx_event_quic.h
-@@ -30,6 +30,43 @@
+@@ -30,6 +30,68 @@
  
  #define NGX_QUIC_MAX_UDP_PAYLOAD_SIZE        65527
  
@@ -41,10 +53,35 @@
 + */
 +#define NGX_QUIC_MAX_FRAG_VIOLATIONS         3
 +
++/*
++ * The CRYPTO frame reassembly buffer is bounded in bytes by
++ * NGX_QUIC_MAX_BUFFERED (65535, ngx_event_quic_ssl.c) but, exactly like a
++ * stream receive buffer, not in the number of fragments:
++ * ngx_quic_write_buffer() allocates a chain link for every CRYPTO frame and
++ * a frame at an offset below the end of the buffer makes it walk the chain
++ * from the head.  65535 one-byte fragments therefore make 65535 links and
++ * every reverting frame costs O(n) -- the byte cap limits memory, not the
++ * per-frame work.
++ *
++ * 65535 / NGX_QUIC_RECV_CHAIN_DIV = 1023 is the number of smallest
++ * fragments worth buffering that fill the whole crypto buffer, so the cap is
++ * 1024 links, the same count quinn uses for buffered chunks.  An honest
++ * peer reaches it only by splitting every handshake message into fragments
++ * of ~64 bytes: TLS records are up to 2^14 bytes and a client certificate
++ * chain is sent in a handful of CRYPTO frames, so a normal handshake stays
++ * two orders of magnitude below the limit.
++ *
++ * The limit is per packet number space (initial, handshake, and application,
++ * which carries 0-RTT and 1-RTT).  Unlike a stream, a CRYPTO buffer that
++ * trips the limit cannot be discarded on its own: the handshake at that
++ * encryption level cannot proceed, so the connection is closed.
++ */
++#define NGX_QUIC_CRYPTO_RECV_CHAIN_MAX       1024
++
  #define NGX_QUIC_DEFAULT_ACK_DELAY_EXPONENT  3
  #define NGX_QUIC_DEFAULT_MAX_ACK_DELAY       25
  #define NGX_QUIC_DEFAULT_HOST_KEY_LEN        32
-@@ -72,6 +109,9 @@
+@@ -72,6 +134,9 @@
      uint64_t                       size;
      uint64_t                       offset;
      uint64_t                       last_offset;
@@ -229,7 +266,7 @@
              continue;
          }
  
-@@ -627,10 +711,15 @@
+@@ -646,10 +730,15 @@
          }
  
          if (b->sync && p != b->pos) {
@@ -245,7 +282,7 @@
              b->sync = 0;
          }
      }
-@@ -649,6 +738,8 @@
+@@ -668,6 +757,8 @@
  
      qb->chain = NULL;
      qb->last_chain = NULL;
@@ -253,6 +290,35 @@
 +    qb->frag_limit = 0;
  }
  
+ 
+--- a/src/event/quic/ngx_event_quic_ssl.c
++++ b/src/event/quic/ngx_event_quic_ssl.c
+@@ -686,6 +686,26 @@
+                               f->offset)
+         == NGX_CHAIN_ERROR)
+     {
++        if (ctx->crypto.frag_limit) {
++            ngx_log_error(NGX_LOG_INFO, c->log, 0,
++                          "quic level:%ui too many buffered crypto "
++                          "fragments (%ui, limit %ui), closing connection",
++                          pkt->level, ctx->crypto.nfrags,
++                          ctx->crypto.max_frags);
++
++            /*
++             * RFC 9000, 20.1: CRYPTO_BUFFER_EXCEEDED is sent when a peer
++             * sends more data in CRYPTO frames than can be buffered, which
++             * is what the fragment cap means for this level.  The handshake
++             * cannot continue without reassembling it, so there is no
++             * stream-like middle ground here -- the connection is closed.
++             */
++            qc->error = NGX_QUIC_ERR_CRYPTO_BUFFER_EXCEEDED;
++            qc->error_reason = "QUIC too many buffered crypto fragments";
++
++            return NGX_ERROR;
++        }
++
+         return NGX_ERROR;
+     }
  
 --- a/src/event/quic/ngx_event_quic_streams.c
 +++ b/src/event/quic/ngx_event_quic_streams.c
@@ -265,7 +331,7 @@
  
  
  ngx_connection_t *
-@@ -658,6 +660,7 @@
+@@ -662,6 +664,7 @@
      ngx_connection_t       *sc;
      ngx_quic_stream_t      *qs;
      ngx_pool_cleanup_t     *cln;
@@ -273,7 +339,7 @@
      ngx_quic_connection_t  *qc;
  
      ngx_log_debug1(NGX_LOG_DEBUG_EVENT, c->log, 0,
-@@ -689,6 +692,39 @@
+@@ -693,6 +696,39 @@
      qs->id = id;
      qs->send_final_size = (uint64_t) -1;
      qs->recv_final_size = (uint64_t) -1;
@@ -313,7 +379,7 @@
  
      pool = ngx_create_pool(NGX_DEFAULT_POOL_SIZE, c->log);
      if (pool == NULL) {
-@@ -1230,6 +1266,73 @@
+@@ -1234,6 +1270,73 @@
  }
  
  
@@ -387,7 +453,7 @@
  ngx_int_t
  ngx_quic_handle_stream_frame(ngx_connection_t *c, ngx_quic_header_t *pkt,
      ngx_quic_frame_t *frame)
-@@ -1297,6 +1400,10 @@
+@@ -1301,6 +1404,10 @@
      if (ngx_quic_write_buffer(c, &qs->recv, frame->data, f->length, f->offset)
          == NGX_CHAIN_ERROR)
      {
