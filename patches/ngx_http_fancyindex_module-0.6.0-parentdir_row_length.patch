@@ -1,0 +1,21 @@
+diff --git a/ngx_http_fancyindex_module.c b/ngx_http_fancyindex_module.c
+--- a/ngx_http_fancyindex_module.c
++++ b/ngx_http_fancyindex_module.c
+@@ -888,6 +888,17 @@
+         len -= ngx_sizeof_ssz(t_parentdir_entry);
+     }
+ 
++    /*
++     * The "Parent directory" row is written with a CRLF line ending, while
++     * t_parentdir_entry -- which the size above is taken from -- ends with a
++     * single LF.  Account for that extra byte: in an empty directory listing
++     * nothing else in the buffer provides any slack, and the table footer
++     * written at the end went one byte past the end of the buffer.
++     */
++    if (r->uri.len > 1) {
++        len += 1;
++    }
++
+     entry = entries.elts;
+     for (i = 0; i < entries.nelts; i++) {
+         /*

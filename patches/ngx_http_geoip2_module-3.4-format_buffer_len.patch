@@ -1,0 +1,61 @@
+diff --git a/ngx_http_geoip2_module.c b/ngx_http_geoip2_module.c
+--- a/ngx_http_geoip2_module.c
++++ b/ngx_http_geoip2_module.c
+@@ -69,13 +69,30 @@
+ static ngx_int_t ngx_http_geoip2_init(ngx_conf_t *cf);
+ 
+ 
+-#define FORMAT(fmt, ...) do {                           \
+-        p = ngx_palloc(r->pool, NGX_OFF_T_LEN);         \
+-        if (p == NULL) {                                \
+-            return NGX_ERROR;                           \
+-        }                                               \
+-        v->len = ngx_sprintf(p, fmt, __VA_ARGS__) - p;  \
+-        v->data = p;                                    \
++/*
++ * Maximum length of a value formatted by the FORMAT() macro below.
++ *
++ * The conversions rely on ngx_sprintf(), which has no output bound, so the
++ * buffer has to hold the longest possible result of every branch:
++ *
++ *   "%d"           1   (boolean)
++ *   "%uD" / "%D"  11   (uint32 / int32)
++ *   "%uL" / "%T"  21   (uint64 / time_t, the latter possibly negative)
++ *   "%.5f"        42   (double: sign + 20 digits + '.' + 20 digits)
++ *   uint128       37   ("0x" + 16 hex + "xL" + 16 hex, or 35 hex digits)
++ *
++ * NGX_OFF_T_LEN (20) only fits the integer branches, so a double or uint128
++ * value used to overwrite the request pool block that followed.
++ */
++#define NGX_GEOIP2_FORMAT_LEN   64
++
++#define FORMAT(fmt, ...) do {                            \
++        p = ngx_palloc(r->pool, NGX_GEOIP2_FORMAT_LEN);  \
++        if (p == NULL) {                                 \
++            return NGX_ERROR;                            \
++        }                                                \
++        v->len = ngx_sprintf(p, fmt, __VA_ARGS__) - p;   \
++        v->data = p;                                     \
+ } while (0)
+ 
+ static ngx_command_t  ngx_http_geoip2_commands[] = {
+diff --git a/ngx_stream_geoip2_module.c b/ngx_stream_geoip2_module.c
+--- a/ngx_stream_geoip2_module.c
++++ b/ngx_stream_geoip2_module.c
+@@ -65,8 +65,15 @@
+ static ngx_int_t ngx_stream_geoip2_init(ngx_conf_t *cf);
+ 
+ 
++/*
++ * See ngx_http_geoip2_module.c: NGX_OFF_T_LEN is too short for the "%.5f"
++ * and uint128 branches and ngx_sprintf() does not bound its output.
++ */
++#define NGX_GEOIP2_FORMAT_LEN   64
++
+ #define FORMAT(fmt, ...) do {                               \
+-        p = ngx_palloc(s->connection->pool, NGX_OFF_T_LEN); \
++        p = ngx_palloc(s->connection->pool,                 \
++                       NGX_GEOIP2_FORMAT_LEN);              \
+         if (p == NULL) {                                    \
+             return NGX_ERROR;                               \
+         }                                                   \

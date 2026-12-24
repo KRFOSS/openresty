@@ -1,0 +1,34 @@
+diff --git a/ngx_http_upstream_fair_module.c b/ngx_http_upstream_fair_module.c
+--- a/ngx_http_upstream_fair_module.c
++++ b/ngx_http_upstream_fair_module.c
+@@ -1082,11 +1082,16 @@
+     if (uf_node->generation != ngx_http_upstream_fair_generation) {
+         ngx_spinlock(&uf_node->lock, ngx_pid, 1024);
+         if (uf_node->total_nreq == 0) {
+-            /* don't bother unlocking */
++            /*
++             * Release the lock before the node is handed back to the slab:
++             * unlocking afterwards would write to freed shared memory.
++             */
++            ngx_spinlock_unlock(&uf_node->lock);
+             ngx_rbtree_delete(ngx_http_upstream_fair_rbtree, node);
+             ngx_slab_free_locked(shpool, node);
++        } else {
++            ngx_spinlock_unlock(&uf_node->lock);
+         }
+-        ngx_spinlock_unlock(&uf_node->lock);
+     } else if (uf_node->peers == (uintptr_t) peers) {
+         found_node = uf_node;
+     }
+@@ -1182,7 +1187,10 @@
+     }
+ 
+     /* set up shared memory area */
+-    ngx_http_upstream_fair_shm_alloc(usfp, r->connection->log);
++    if (ngx_http_upstream_fair_shm_alloc(usfp, r->connection->log) != NGX_OK)
++    {
++        return NGX_ERROR;
++    }
+ 
+     fp->current = usfp->current;
+     fp->peers = usfp;
