@@ -33,6 +33,7 @@ prove -I. -r t/
 | `--with-stream_realip_module` | `003-stream-proxy-protocol.t` | stream realip 지시어를 씁니다 |
 | `--with-stream --with-stream_ssl_module --with-stream_ssl_preread_module` | `005-rokfoss-reload-gate.t`의 stream 블록 | `stream {}` 설정 |
 | `--with-http_ssl_module --with-http_v2_module --with-http_v3_module` | 각종 | |
+| `--with-http_ssl_module --with-http_v3_module` | `015-rokfoss-quic-fragment-cap.t` | QUIC Initial 패킷을 직접 만들어 CRYPTO 조각 상한을 시험합니다(외부 QUIC 클라이언트 불필요) |
 
 ## 알아 둘 것
 
@@ -44,3 +45,7 @@ prove -I. -r t/
 - 파일 이름에 `rokfoss`가 들어간 것이 이 저장소에서 추가한 시험입니다.
   (`004-rokfoss-geoip2-init.t`, `004-rokfoss-lua-config-test.t`, `005-rokfoss-reload-gate.t`)
   이름에 `rokfoss`가 없는 시험은 수정 전에 출처를 확인하세요.
+- `015-rokfoss-quic-fragment-cap.t`는 AES-GCM·HKDF를 순수 Perl로 구현해 QUIC v1 Initial
+  패킷을 직접 만들어 보냅니다. 그래서 `aioquic` 같은 외부 클라이언트가 필요 없습니다.
+  상한(1024조각)을 넘기면 `too many buffered crypto fragments` 로그와 함께 연결이 닫히는지,
+  그리고 1022조각은 상한에 닿지 않는지를 확인합니다.
